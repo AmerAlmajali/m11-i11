@@ -29,7 +29,6 @@ import httpx
 
 from lib.grounding_scorer import is_decline, is_grounded
 
-
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
 FIXTURE_PATH = os.path.join(os.path.dirname(__file__), "data", "rag_questions.json")
 
@@ -50,4 +49,65 @@ def run() -> Tuple[float, list]:
     #   4. Otherwise, gather the candidate_ids from the response's
     #      `retrieved` field, call lib.grounding_scorer.is_grounded.
     #   5. Aggregate grounding_rate = grounded / (total - declined).
-    raise NotImplementedError
+    fixture = load_fixture()
+
+    grounded = 0
+    answered = 0
+
+    per_question_results = []
+
+    for row in fixture:
+
+        response = httpx.post(
+            f"{API_URL}/rag/answer",
+            json={
+                "question": row["question"],
+                "k": row["k"],
+            },
+            timeout=60.0,
+        )
+
+        response.raise_for_status()
+
+        result = response.json()
+
+        if is_decline(result):
+
+            per_question_results.append(
+                {
+                    "question_id": row["question_id"],
+                    "question": row["question"],
+                    "declined": True,
+                    "grounded": None,
+                }
+            )
+
+            continue
+
+        answered += 1
+
+        candidate_ids = [chunk["chunk_id"] for chunk in result.get("retrieved", [])]
+
+        grounded_result = is_grounded(
+            result,
+            candidate_ids,
+        )
+
+        if grounded_result:
+            grounded += 1
+
+        per_question_results.append(
+            {
+                "question_id": row["question_id"],
+                "question": row["question"],
+                "declined": False,
+                "grounded": grounded_result,
+                "answer": result["answer"],
+                "citations": result["citations"],
+                "retrieved": result["retrieved"],
+            }
+        )
+
+    grounding_rate = grounded / answered if answered > 0 else 0.0
+
+    return grounding_rate, per_question_results
