@@ -27,7 +27,6 @@ import httpx
 
 from lib.cypher_normalizer import normalize_cypher
 
-
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
 FIXTURE_PATH = os.path.join(os.path.dirname(__file__), "data", "kg_questions.json")
 
@@ -49,4 +48,79 @@ def run() -> Tuple[float, list]:
     #   4. Otherwise, read the returned cypher field, normalize both predicted
     #      and gold via lib.cypher_normalizer.normalize_cypher, compare.
     #   5. Aggregate exact-match rate = matched / (total - excluded).
-    raise NotImplementedError
+    fixture = load_fixture()
+
+    matched = 0
+    supported = 0
+
+    per_question_results = []
+
+    for row in fixture:
+        question = row["question"]
+        gold = row["gold_cypher"]
+        response = httpx.post(
+            f"{API_URL}/kg/query",
+            json={"question": question},
+            timeout=60.0,
+        )
+
+        if response.status_code == 422:
+
+            per_question_results.append(
+                {
+                    "question_id": row["question_id"],
+                    "question": question,
+                    "excluded": True,
+                    "prediction": None,
+                    "gold": gold,
+                    "match": None,
+                }
+            )
+
+            continue
+
+        if response.status_code >= 500:
+
+            supported += 1
+
+            per_question_results.append(
+                {
+                    "question_id": row["question_id"],
+                    "question": question,
+                    "excluded": False,
+                    "prediction": None,
+                    "gold": gold,
+                    "match": False,
+                }
+            )
+
+            continue
+
+        response.raise_for_status()
+
+        predicted = response.json()["cypher"]
+
+        predicted = normalize_cypher(predicted)
+        gold = normalize_cypher(gold)
+
+        is_match = predicted == gold
+
+        supported += 1
+
+        if is_match:
+            matched += 1
+
+        per_question_results.append(
+            {
+                "question_id": row["question_id"],
+                "question": question,
+                "excluded": False,
+                "prediction": predicted,
+                "gold": gold,
+                "match": is_match,
+            }
+        )
+
+    exact_match_rate = matched / supported if supported > 0 else 0.0
+
+    return exact_match_rate, per_question_results

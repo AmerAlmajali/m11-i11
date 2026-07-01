@@ -10,6 +10,7 @@ The split between this module and eval_kg.py exists so the normalization logic
 is unit-testable without a live backend.
 """
 
+import re
 
 KEYWORDS = (
     "MATCH",
@@ -29,4 +30,9 @@ def normalize_cypher(s: str) -> str:
     """
     # TODO: implement per the methodology. The keyword list is closed (the W9B
     # mapper's vocabulary).
-    raise NotImplementedError
+    # Collapse whitespace.
+    s = re.sub(r"\s+", " ", s).strip()
+    # Uppercase Cypher keywords.
+    for kw in KEYWORDS:
+        s = re.sub(rf"\b{kw}\b", kw, s, flags=re.IGNORECASE)
+    return s

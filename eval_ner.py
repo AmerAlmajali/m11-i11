@@ -29,7 +29,6 @@ import httpx
 
 from lib.ner_scorer import compute_micro_f1
 
-
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
 FIXTURE_PATH = os.path.join(os.path.dirname(__file__), "data", "ner_conll30.json")
 
@@ -49,4 +48,40 @@ def run() -> Tuple[float, float, float, list]:
     #   3. Build per-document prediction and gold mappings keyed by document_id.
     #   4. Compute micro-averaged F1 across all documents and return the scores
     #      plus per-document data for the report.
-    raise NotImplementedError
+    fixture = load_fixture()
+
+    predictions_by_doc = {}
+    gold_by_doc = {}
+    per_doc_results = []
+
+    for doc in fixture:
+
+        response = httpx.post(
+            f"{API_URL}/extract",
+            json={"text": doc["text"]},
+            timeout=60.0,
+        )
+
+        response.raise_for_status()
+
+        entities = response.json()["entities"]
+
+        document_id = doc["document_id"]
+
+        predictions_by_doc[document_id] = entities
+        gold_by_doc[document_id] = doc["gold_entities"]
+
+        per_doc_results.append(
+            {
+                "document_id": document_id,
+                "prediction": entities,
+                "gold": doc["gold_entities"],
+            }
+        )
+
+    precision, recall, f1 = compute_micro_f1(
+        predictions_by_doc,
+        gold_by_doc,
+    )
+
+    return precision, recall, f1, per_doc_results
